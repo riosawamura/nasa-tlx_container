@@ -87,6 +87,37 @@ TRUST_ITEMS: List[Tuple[str, str, str]] = [
     ),
 ]
 
+INTERVIEW_ITEMS: List[Tuple[str, str]] = [
+    (
+        "overall_difficulty",
+        "4台同時の監視はどうでしたか？ 特に難しかった点や，疲れを感じたポイントはどこでしたか？",
+    ),
+    (
+        "miss_delay_reason",
+        "見逃し・反応遅れがあった場合，その場面でどうして危険に気づかなかった，または押せなかったと思いますか？",
+    ),
+    (
+        "miss_delay_prompt",
+        "深掘りメモ：他のダンプの画面を見ていて物理的に視界に入っていなかったですか？ それとも，見えてはいたけれど『まだ大丈夫だろう』と頭の中で補完（錯覚）してしまいましたか？",
+    ),
+    (
+        "uiux",
+        "システムのアラート（色やハイライト）や数秒先の予測軌跡は，危険に気づく助けになりましたか？ 逆に，画面が見づらくなったり邪魔に感じたりしたことはありましたか？",
+    ),
+    (
+        "attention_resource",
+        "システムがない時とある時で，画面の見方（視線の配り方）に違いはありましたか？",
+    ),
+    (
+        "attention_resource_prompt",
+        "深掘りメモ：システムがあることで，1台を凝視せずに他の画面全体を余裕を持って見渡せる感覚（注意資源の解放）はありましたか？",
+    ),
+    (
+        "improvement_request",
+        "実際の現場でこの監視システムを使うとしたら，もっとこうしてほしいという要望はありますか？",
+    ),
+]
+
 LIKERT_LABELS: Dict[int, str] = {
     1: "1. 全くそう思わない",
     2: "2. あまりそう思わない",
@@ -122,6 +153,11 @@ class TrustSurveyResult:
     answers: Dict[str, int]
     saved_path: Optional[Path] = None
 
+@dataclass
+class InterviewResult:
+    proband_name: str
+    answers: Dict[str, str]
+    saved_path: Optional[Path] = None
 
 @dataclass
 class SessionState:
@@ -137,6 +173,7 @@ class SessionState:
     current_result: Optional[Result] = None
     all_results: List[Result] = field(default_factory=list)
     trust_results: List[TrustSurveyResult] = field(default_factory=list)
+    interview_results: List[InterviewResult] = field(default_factory=list)
     last_completed_task_name: str = ""
 
 
@@ -191,6 +228,7 @@ class NasaTlxApp(tk.Tk):
         self.frames["step3"] = self._build_step3_frame()
         self.frames["step4"] = self._build_step4_frame()
         self.frames["trust"] = self._build_trust_frame()
+        self.frames["interview"] = self._build_interview_frame()
 
         for frame in self.frames.values():
             frame.grid(row=0, column=0, sticky="nsew")
@@ -210,6 +248,8 @@ class NasaTlxApp(tk.Tk):
             self._refresh_result_view()
         elif name == "trust":
             self._refresh_trust_header()
+        elif name == "interview":
+            self._refresh_interview_header()
 
     def _build_scroll_area(self, parent: ttk.Frame) -> Tuple[tk.Canvas, ttk.Frame]:
         canvas = tk.Canvas(parent, borderwidth=0, highlightthickness=0)
@@ -537,6 +577,11 @@ class NasaTlxApp(tk.Tk):
             justify=tk.LEFT,
         ).pack(anchor=tk.W, pady=(0, 10))
         ttk.Button(next_box, text="2. 信頼性アンケートへ進む", command=lambda: self.show_frame("trust")).pack(side=tk.LEFT)
+        ttk.Button(
+            next_box,
+            text="3. 事後ヒアリングへ進む",
+            command=lambda: self.show_frame("interview"),
+        ).pack(side=tk.LEFT, padx=(10, 0))
 
         button_row = ttk.Frame(frame)
         button_row.pack(fill=tk.X)
@@ -638,6 +683,7 @@ class NasaTlxApp(tk.Tk):
         button_row.pack(fill=tk.X)
         ttk.Button(button_row, text="NASA-TLX結果に戻る", command=lambda: self.show_frame("step4")).pack(side=tk.LEFT)
         ttk.Button(button_row, text="保存して結果一覧へ", command=self._save_trust_survey).pack(side=tk.RIGHT)
+        ttk.Button(button_row, text="保存して事後ヒアリングへ", command=lambda: self._save_trust_survey(next_frame="interview"),).pack(side=tk.RIGHT, padx=(0, 10))
         return frame
 
     def _refresh_trust_header(self) -> None:
@@ -647,7 +693,7 @@ class NasaTlxApp(tk.Tk):
         else:
             self.trust_save_status_var.set("")
 
-    def _save_trust_survey(self) -> None:
+    def _save_trust_survey(self, next_frame: str = "overview") -> None:
         proband_name = self._get_current_proband_name()
         if not proband_name:
             messagebox.showerror("保存エラー", "被験者名が未入力です．Step 1で被験者名を入力してください．")
@@ -676,7 +722,83 @@ class NasaTlxApp(tk.Tk):
         result.saved_path = path
         self.state_data.trust_results.append(result)
         self.trust_save_status_var.set(f"保存済み: {path}")
-        self.show_frame("overview")
+        self.show_frame(next_frame)
+
+    # ------------------------------------------------------------------
+    # 3. Post-experiment interview
+    # ------------------------------------------------------------------
+    def _build_interview_frame(self) -> ttk.Frame:
+        frame = ttk.Frame(self.main)
+
+        ttk.Label(
+            frame,
+            text="3. 事後ヒアリング（見逃し理由の定性分析）",
+            font=("TkDefaultFont", 18, "bold"),
+        ).pack(anchor=tk.W)
+
+        self.interview_header_var = tk.StringVar(value="")
+        ttk.Label(frame, textvariable=self.interview_header_var).pack(anchor=tk.W, pady=(8, 8))
+
+        ttk.Label(
+            frame,
+            text="対話形式で聞き取りながら，実験者がメモを入力してください．録音を併用する場合も，ここには要点を記録してください．",
+            wraplength=850,
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W, pady=(0, 12))
+
+        scroll_container = ttk.Frame(frame)
+        scroll_container.pack(fill=tk.BOTH, expand=True, pady=(0, 12))
+        _, content = self._build_scroll_area(scroll_container)
+
+        self.interview_texts: Dict[str, tk.Text] = {}
+
+        for item_id, question in INTERVIEW_ITEMS:
+            item_frame = ttk.LabelFrame(content, text=question, padding=10)
+            item_frame.pack(fill=tk.X, expand=True, padx=(0, 10), pady=(0, 12))
+
+            text = tk.Text(
+                item_frame,
+                height=4,
+                wrap=tk.WORD,
+                font=("Noto Sans CJK JP", 11),
+                takefocus=True,
+                insertwidth=2,
+            )
+            text.pack(fill=tk.X, expand=True)
+            text.bind("<Button-1>", lambda event, widget=text: widget.focus_set(), add="+")
+            self.interview_texts[item_id] = text
+
+        self.interview_save_status_var = tk.StringVar(value="")
+        ttk.Label(frame, textvariable=self.interview_save_status_var).pack(anchor=tk.E, pady=(0, 10))
+
+        button_row = ttk.Frame(frame)
+        button_row.pack(fill=tk.X)
+
+        ttk.Button(
+            button_row,
+            text="NASA-TLX結果に戻る",
+            command=lambda: self.show_frame("step4"),
+        ).pack(side=tk.LEFT)
+
+        ttk.Button(
+            button_row,
+            text="信頼性アンケートへ戻る",
+            command=lambda: self.show_frame("trust"),
+        ).pack(side=tk.LEFT, padx=(10, 0))
+
+        ttk.Button(
+            button_row,
+            text="保存して結果一覧へ",
+            command=self._save_interview,
+        ).pack(side=tk.RIGHT)
+
+        return frame
+
+
+    def _refresh_interview_header(self) -> None:
+        self.interview_header_var.set(
+            f"被験者名: {self.state_data.proband_name or '未入力'}"
+        )
 
     # ------------------------------------------------------------------
     # CSV helpers
@@ -801,6 +923,61 @@ class NasaTlxApp(tk.Tk):
         self.proband_var.set(self.state_data.proband_name)
         self.show_frame("step1")
 
+    def _post_experiment_result_dir(self, proband_name: str) -> Optional[Path]:
+        if self.output_dir is None:
+            return None
+        return self.output_dir / sanitize_filename(proband_name) / "post_experiment"
+
+
+    def _interview_csv_filename(self, result: InterviewResult) -> str:
+        return f"step03_interview_{timestamp()}.csv"
+
+
+    def _build_interview_csv_rows(self, result: InterviewResult) -> List[List[object]]:
+        rows: List[List[object]] = [
+            ["アンケート種別", "事後ヒアリング"],
+            ["被験者名", result.proband_name],
+            ["質問項目", "回答・メモ"],
+        ]
+
+        for item_id, question in INTERVIEW_ITEMS:
+            rows.append([question, result.answers.get(item_id, "")])
+
+        return rows
+
+    def _save_interview(self) -> None:
+        proband_name = self._get_current_proband_name()
+
+        if not proband_name:
+            messagebox.showerror("保存エラー", "被験者名が未入力です．Step 1で被験者名を入力してください．")
+            return
+
+        result = InterviewResult(
+            proband_name=proband_name,
+            answers={
+                item_id: text.get("1.0", tk.END).strip()
+                for item_id, text in self.interview_texts.items()
+            },
+        )
+
+        try:
+            path = self._save_survey_result(
+                result_dir=self._post_experiment_result_dir(result.proband_name),
+                default_filename=self._interview_csv_filename(result),
+                rows=self._build_interview_csv_rows(result),
+                dialog_title="事後ヒアリングCSVを保存",
+            )
+        except OSError as error:
+            messagebox.showerror("保存エラー", f"事後ヒアリングの保存に失敗しました．\n{error}")
+            return
+
+        if path is None:
+            return
+
+        result.saved_path = path
+        self.state_data.interview_results.append(result)
+        self.interview_save_status_var.set(f"保存済み: {path}")
+        self.show_frame("overview")
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="NASA-TLX desktop application")

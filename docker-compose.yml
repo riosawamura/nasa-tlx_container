@@ -14,9 +14,13 @@ services:
       XMODIFIERS: ${XMODIFIERS:-@im=ibus}
       GTK_IM_MODULE: ${GTK_IM_MODULE:-ibus}
       QT_IM_MODULE: ${QT_IM_MODULE:-ibus}
+      IBUS_ENABLE_SYNC_MODE: "1"
+      DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS}
+      XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR}
     volumes:
       - ./src:/app/src:rw
       - ./results:/app/results:rw
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XDG_RUNTIME_DIR}:${XDG_RUNTIME_DIR}:rw
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: /app
