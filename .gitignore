@@ -1,0 +1,28 @@
+# Environment
+.env
+
+# Local editor/history files
+.history/
+.vscode/
+.idea/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+
+# Test/cache files
+.pytest_cache/
+.mypy_cache/
+.cache/
+
+# OS files
+.DS_Store
+
+# Experiment results
+results/*
+!results/.gitkeep
