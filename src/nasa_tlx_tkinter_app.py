@@ -137,6 +137,7 @@ class SessionState:
     current_result: Optional[Result] = None
     all_results: List[Result] = field(default_factory=list)
     trust_results: List[TrustSurveyResult] = field(default_factory=list)
+    last_completed_task_name: str = ""
 
 
 def sanitize_filename(value: str) -> str:
@@ -147,7 +148,7 @@ def sanitize_filename(value: str) -> str:
 
 
 def timestamp() -> str:
-    return datetime.now().strftime("%Y%m%d_%H%M%S")
+    return datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 
 
 def get_task_info(task_label: str) -> Tuple[str, str, str]:
@@ -201,6 +202,8 @@ class NasaTlxApp(tk.Tk):
         self.frames[name].tkraise()
         if name == "overview":
             self._refresh_overview()
+        elif name == "step1":
+            self._refresh_step1_status()
         elif name == "step3":
             self._refresh_pairwise()
         elif name == "step4":
@@ -317,6 +320,13 @@ class NasaTlxApp(tk.Tk):
         )
         self.task_combo.grid(row=1, column=1, sticky=tk.EW, pady=8)
 
+        self.previous_task_var = tk.StringVar(value="")
+        ttk.Label(
+            form,
+            textvariable=self.previous_task_var,
+            foreground="gray",
+        ).grid(row=2, column=1, sticky=tk.W, pady=(0, 8))
+
         self.raw_tlx_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             frame,
@@ -333,6 +343,14 @@ class NasaTlxApp(tk.Tk):
         ttk.Button(button_row, text="結果一覧に戻る", command=lambda: self.show_frame("overview")).pack(side=tk.LEFT)
         ttk.Button(button_row, text="Step 2へ進む", command=self._start_step2).pack(side=tk.RIGHT)
         return frame
+    
+    def _refresh_step1_status(self) -> None:
+        if self.state_data.last_completed_task_name:
+            self.previous_task_var.set(
+                f"直前に実施した対象条件: {self.state_data.last_completed_task_name}"
+            )
+        else:
+            self.previous_task_var.set("")
 
     def _start_step2(self) -> None:
         proband_name = self.proband_var.get().strip()
@@ -361,6 +379,13 @@ class NasaTlxApp(tk.Tk):
     def _build_step2_frame(self) -> ttk.Frame:
         frame = ttk.Frame(self.main)
         ttk.Label(frame, text="Step 2: 評価尺度", font=("TkDefaultFont", 18, "bold")).pack(anchor=tk.W)
+
+        self.step2_info_var = tk.StringVar(value="")
+        ttk.Label(
+            frame,
+            textvariable=self.step2_info_var,
+            font=("TkDefaultFont", 11)
+        ).pack(anchor=tk.W, pady=(8, 0))
 
         scroll_container = ttk.Frame(frame)
         scroll_container.pack(fill=tk.BOTH, expand=True, pady=(14, 10))
@@ -403,6 +428,11 @@ class NasaTlxApp(tk.Tk):
         ttk.Button(button_row, text="Step 1に戻る", command=lambda: self.show_frame("step1")).pack(side=tk.LEFT)
         ttk.Button(button_row, text="次へ", command=self._finish_step2).pack(side=tk.RIGHT)
         return frame
+
+    def _refresh_step2_header(self) -> None:
+        self.step2_info_var.set(
+            f"被験者名: {self.state_data.proband_name or '未入力'}    対象条件: {self.state_data.task_name}"
+        )
 
     def _finish_step2(self) -> None:
         self.state_data.ratings = [int(round(var.get() / 5) * 5) for var in self.slider_vars]
@@ -646,7 +676,6 @@ class NasaTlxApp(tk.Tk):
         result.saved_path = path
         self.state_data.trust_results.append(result)
         self.trust_save_status_var.set(f"保存済み: {path}")
-        messagebox.showinfo("保存完了", f"信頼性アンケートを保存しました．\n{path}")
         self.show_frame("overview")
 
     # ------------------------------------------------------------------
@@ -768,6 +797,7 @@ class NasaTlxApp(tk.Tk):
         messagebox.showinfo("保存完了", f"CSVを保存しました．\n{path}")
 
     def _restart_same_proband(self) -> None:
+        self.state_data.last_completed_task_name = self.state_data.task_name
         self.proband_var.set(self.state_data.proband_name)
         self.show_frame("step1")
 
