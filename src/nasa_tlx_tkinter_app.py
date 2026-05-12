@@ -19,6 +19,8 @@ import argparse
 import csv
 import random
 import re
+import subprocess
+import sys
 import tkinter as tk
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -208,8 +210,8 @@ class NasaTlxApp(tk.Tk):
     def __init__(self, initial_proband: str = "", output_dir: str = "/app/results") -> None:
         super().__init__()
         self.title("NASA-TLX + 信頼性アンケート")
-        self.geometry("980x760")
-        self.minsize(900, 680)
+        self.geometry("980x920")
+        self.minsize(900, 820)
 
         self.output_dir: Optional[Path] = Path(output_dir).expanduser().resolve() if output_dir else None
         self.state_data = SessionState(proband_name=initial_proband)
@@ -580,7 +582,7 @@ class NasaTlxApp(tk.Tk):
         ttk.Button(
             next_box,
             text="3. 事後ヒアリングへ進む",
-            command=lambda: self.show_frame("interview"),
+            command=self._launch_interview_pyqt,
         ).pack(side=tk.LEFT, padx=(10, 0))
 
         button_row = ttk.Frame(frame)
@@ -589,6 +591,49 @@ class NasaTlxApp(tk.Tk):
         ttk.Button(button_row, text="同じ被験者で別タスクを実施", command=self._restart_same_proband).pack(side=tk.LEFT, padx=(10, 0))
         ttk.Button(button_row, text="結果一覧に戻る", command=lambda: self.show_frame("overview")).pack(side=tk.RIGHT)
         return frame
+
+    def _launch_interview_pyqt(self) -> None:
+        proband_name = self._get_current_proband_name()
+
+        if not proband_name:
+            messagebox.showerror("起動エラー", "被験者名が未入力です．")
+            return
+
+        script_path = Path(__file__).with_name("interview_pyqt6.py")
+
+        if not script_path.exists():
+            messagebox.showerror(
+                "起動エラー",
+                f"事後ヒアリング画面のファイルが見つかりません．\n{script_path}",
+            )
+            return
+
+        cmd = [
+            sys.executable,
+            str(script_path),
+            "--proband",
+            proband_name,
+        ]
+
+        if self.output_dir is not None:
+            cmd.extend(["--output-dir", str(self.output_dir)])
+
+        completed = subprocess.run(
+            cmd,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+        if completed.returncode != 0:
+            messagebox.showerror(
+                "起動エラー",
+                "事後ヒアリング画面でエラーが発生しました．\n"
+                + completed.stderr,
+            )
+            return
+
+        self.show_frame("overview")
 
     def _refresh_result_view(self) -> None:
         result = self.state_data.current_result
@@ -681,9 +726,23 @@ class NasaTlxApp(tk.Tk):
         ttk.Label(frame, textvariable=self.trust_save_status_var).pack(anchor=tk.E, pady=(0, 10))
         button_row = ttk.Frame(frame)
         button_row.pack(fill=tk.X)
-        ttk.Button(button_row, text="NASA-TLX結果に戻る", command=lambda: self.show_frame("step4")).pack(side=tk.LEFT)
-        ttk.Button(button_row, text="保存して結果一覧へ", command=self._save_trust_survey).pack(side=tk.RIGHT)
-        ttk.Button(button_row, text="保存して事後ヒアリングへ", command=lambda: self._save_trust_survey(next_frame="interview"),).pack(side=tk.RIGHT, padx=(0, 10))
+        ttk.Button(
+            button_row,
+            text="NASA-TLX結果に戻る",
+            command=lambda: self.show_frame("step4"),
+        ).pack(side=tk.LEFT)
+
+        ttk.Button(
+            button_row,
+            text="保存して結果一覧へ",
+            command=lambda: self._save_trust_survey(next_action="overview"),
+        ).pack(side=tk.RIGHT)
+
+        ttk.Button(
+            button_row,
+            text="保存して事後ヒアリングへ",
+            command=lambda: self._save_trust_survey(next_action="interview"),
+        ).pack(side=tk.RIGHT, padx=(0, 10))
         return frame
 
     def _refresh_trust_header(self) -> None:
@@ -693,7 +752,7 @@ class NasaTlxApp(tk.Tk):
         else:
             self.trust_save_status_var.set("")
 
-    def _save_trust_survey(self, next_frame: str = "overview") -> None:
+    def _save_trust_survey(self, next_action: str = "overview") -> None:
         proband_name = self._get_current_proband_name()
         if not proband_name:
             messagebox.showerror("保存エラー", "被験者名が未入力です．Step 1で被験者名を入力してください．")
@@ -722,7 +781,11 @@ class NasaTlxApp(tk.Tk):
         result.saved_path = path
         self.state_data.trust_results.append(result)
         self.trust_save_status_var.set(f"保存済み: {path}")
-        self.show_frame(next_frame)
+
+        if next_action == "interview":
+            self._launch_interview_pyqt()
+        else:
+            self.show_frame("overview")
 
     # ------------------------------------------------------------------
     # 3. Post-experiment interview

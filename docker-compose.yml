@@ -5,18 +5,21 @@ services:
       dockerfile: Dockerfile
     image: nasa-tlx:latest
     container_name: nasa-tlx_app
+    security_opt:
+      - apparmor=unconfined
     environment:
       DISPLAY: ${DISPLAY}
       TZ: Asia/Tokyo
       LANG: ja_JP.UTF-8
       LANGUAGE: ja_JP:ja
       LC_ALL: ja_JP.UTF-8
-      XMODIFIERS: ${XMODIFIERS:-@im=ibus}
-      GTK_IM_MODULE: ${GTK_IM_MODULE:-ibus}
-      QT_IM_MODULE: ${QT_IM_MODULE:-ibus}
-      IBUS_ENABLE_SYNC_MODE: "1"
+      XMODIFIERS: ${XMODIFIERS:-@im=fcitx}
+      GTK_IM_MODULE: ${GTK_IM_MODULE:-fcitx}
+      QT_IM_MODULE: ${QT_IM_MODULE:-fcitx}
       DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS}
       XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR}
+      QT_QPA_PLATFORM: xcb
+      QT_PLUGIN_PATH: /usr/lib/x86_64-linux-gnu/qt6/plugins
     volumes:
       - ./src:/app/src:rw
       - ./results:/app/results:rw
